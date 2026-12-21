@@ -1,0 +1,6 @@
+{
+  "name": "Zero",
+  "description": "Voice-reactive AI orb assistant that moves as you and the AI speak.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

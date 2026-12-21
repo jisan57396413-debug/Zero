@@ -1,0 +1,63 @@
+<resources>
+    <string name="app_name">Zero</string>
+    <string name="brand_title">ZERO</string>
+
+    <!-- Status labels (Bengali) -->
+    <string name="status_idle_bn">বলটিতে ট্যাপ করে কথা বলুন</string>
+    <string name="status_listening_bn">শুনছি...</string>
+    <string name="status_thinking_bn">ভাবছি...</string>
+    <string name="status_speaking_bn">বলছি...</string>
+    <string name="status_error_bn">একটি সমস্যা হয়েছে</string>
+
+    <!-- Status labels (English) -->
+    <string name="status_idle_en">Tap the orb to talk</string>
+    <string name="status_listening_en">Listening...</string>
+    <string name="status_thinking_en">Thinking...</string>
+    <string name="status_speaking_en">Speaking...</string>
+    <string name="status_error_en">Something went wrong</string>
+
+    <!-- Subtitles & Hints -->
+    <string name="hint_say_something_bn">আপনি বাংলায় বা ইংরেজিতে যেকোনো প্রশ্ন করতে পারেন</string>
+    <string name="hint_say_something_en">Ask anything in Bengali or English</string>
+    <string name="permission_needed_bn">কথা বলার জন্য মাইক্রোফোন অনুমতি প্রয়োজন</string>
+    <string name="permission_needed_en">Microphone permission is needed to talk</string>
+    <string name="permission_allow_bn">অনুমতি দিন</string>
+    <string name="permission_allow_en">Allow Mic</string>
+    <string name="retry_bn">আবার চেষ্টা করুন</string>
+    <string name="retry_en">Try again</string>
+    <string name="mic_unavailable_bn">এই ডিভাইসে ভয়েস রেকগনিশন পাওয়া যায়নি — নিচের কিবোর্ড আইকনে ট্যাপ করে লিখে কথা বলুন</string>
+    <string name="mic_unavailable_en">Voice recognition is unavailable — tap the keyboard icon to type</string>
+
+    <!-- Controls & Content Descriptions -->
+    <string name="cd_zero_orb">Zero AI interactive voice orb</string>
+    <string name="cd_mic_start">Start listening</string>
+    <string name="cd_mic_stop">Stop listening</string>
+    <string name="cd_open_keyboard">Type a message</string>
+    <string name="cd_open_transcript">Open conversation history</string>
+    <string name="cd_toggle_mute">Toggle AI voice output</string>
+    <string name="cd_close">Close</string>
+    <string name="cd_send">Send message</string>
+    <string name="cd_clear_chat">Clear conversation</string>
+    <string name="cd_switch_language">Switch language</string>
+
+    <!-- Language labels -->
+    <string name="lang_bn">বাংলা</string>
+    <string name="lang_en">EN</string>
+
+    <!-- Transcript Sheet -->
+    <string name="transcript_title_bn">কথোপকথন</string>
+    <string name="transcript_title_en">Conversation</string>
+    <string name="transcript_empty_bn">এখনও কোনো কথা হয়নি। বলটিতে ট্যাপ করে শুরু করুন!</string>
+    <string name="transcript_empty_en">No conversation yet. Tap the orb to start!</string>
+    <string name="speaker_user_bn">আপনি</string>
+    <string name="speaker_user_en">You</string>
+    <string name="speaker_zero">Zero</string>
+
+    <!-- Text Input Sheet -->
+    <string name="input_placeholder_bn">Zero-কে কিছু লিখুন...</string>
+    <string name="input_placeholder_en">Write something to Zero...</string>
+    <string name="send_bn">পাঠান</string>
+    <string name="send_en">Send</string>
+    <string name="clear_bn">মুছে ফেলুন</string>
+    <string name="clear_en">Clear</string>
+</resources>
