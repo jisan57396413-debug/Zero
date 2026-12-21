@@ -1,7 +1,9 @@
 package com.example.voice
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -9,6 +11,7 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.util.Log
+import androidx.core.content.ContextCompat
 import com.example.model.VoiceLanguage
 import kotlin.math.pow
 
@@ -21,55 +24,63 @@ class SpeechInputManager(
     private val onPartialResult: (String) -> Unit,
     private val onFinalResult: (String) -> Unit,
     private val onError: (String?) -> Unit,
+    private val onFallbackToSystemDialog: (VoiceLanguage) -> Unit,
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var speechRecognizer: SpeechRecognizer? = null
     private var isListening = false
 
     val isAvailable: Boolean
-        get() = SpeechRecognizer.isRecognitionAvailable(context)
+        get() = try {
+            SpeechRecognizer.isRecognitionAvailable(context)
+        } catch (e: Exception) {
+            Log.e(TAG, "isRecognitionAvailable failed", e)
+            false
+        }
 
     fun startListening(language: VoiceLanguage) {
         mainHandler.post {
-            if (!isAvailable) {
+            val hasPermission = try {
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.RECORD_AUDIO
+                ) == PackageManager.PERMISSION_GRANTED
+            } catch (e: Exception) {
+                Log.e(TAG, "Permission check failed", e)
+                false
+            }
+
+            if (!hasPermission) {
                 onError(
                     if (language == VoiceLanguage.BENGALI) {
-                        "এই ডিভাইসে ভয়েস রেকগনিশন নেই। কিবোর্ড আইকনে ট্যাপ করে লিখুন।"
+                        "মাইক্রোফোন অনুমতি দেওয়া হয়নি।"
                     } else {
-                        "Voice recognition is not available on this device. Tap the keyboard icon to type."
+                        "Microphone permission is required."
                     }
                 )
                 return@post
             }
 
-            stopInternal()
-            val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
-            speechRecognizer = recognizer
-            recognizer.setRecognitionListener(createListener(language))
-
-            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(
-                    RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
-                )
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, language.localeTag)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, language.localeTag)
-                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
-                putExtra(
-                    RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,
-                    1200L
-                )
+            if (!isAvailable) {
+                Log.w(TAG, "Inline SpeechRecognizer unavailable; falling back to system dialog")
+                onFallbackToSystemDialog(language)
+                return@post
             }
 
             try {
+                stopInternal()
+                val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
+                speechRecognizer = recognizer
+                recognizer.setRecognitionListener(createListener(language))
+
+                val intent = buildRecognizerIntent(language)
                 isListening = true
                 recognizer.startListening(intent)
             } catch (e: Exception) {
-                Log.e(TAG, "Failed to start listening", e)
-                isListening = false
-                onError(e.localizedMessage)
+                Log.e(TAG, "Failed to create or start SpeechRecognizer", e)
+                stopInternal()
+                onRmsChanged(0f)
+                onFallbackToSystemDialog(language)
             }
         }
     }
@@ -103,13 +114,20 @@ class SpeechInputManager(
 
     private fun stopInternal() {
         isListening = false
-        try {
-            speechRecognizer?.cancel()
-            speechRecognizer?.destroy()
-        } catch (e: Exception) {
-            Log.w(TAG, "Error destroying SpeechRecognizer", e)
-        }
+        val current = speechRecognizer
         speechRecognizer = null
+        if (current != null) {
+            try {
+                current.cancel()
+            } catch (e: Exception) {
+                Log.w(TAG, "Error cancelling SpeechRecognizer", e)
+            }
+            try {
+                current.destroy()
+            } catch (e: Exception) {
+                Log.w(TAG, "Error destroying SpeechRecognizer", e)
+            }
+        }
     }
 
     private fun createListener(language: VoiceLanguage): RecognitionListener =
@@ -123,9 +141,8 @@ class SpeechInputManager(
             }
 
             override fun onRmsChanged(rmsdB: Float) {
-                // Typical SpeechRecognizer RMS ranges roughly from -2 dB (quiet) to 10 dB (loud).
+                if (!rmsdB.isFinite()) return
                 val normalized = ((rmsdB + 2f) / 11f).coerceIn(0f, 1f)
-                // Slight power curve so soft speech visibly moves the orb while loud speech bursts smoothly.
                 val responsive = normalized.pow(0.82f).coerceIn(0f, 1f)
                 onRmsChanged(responsive)
             }
@@ -142,9 +159,19 @@ class SpeechInputManager(
                 onRmsChanged(0f)
                 Log.w(TAG, "SpeechRecognizer error code=$error")
                 val isBengali = language == VoiceLanguage.BENGALI
+
+                // Fall back to system speech dialog when inline recognizer client fails on OEM ROMs.
+                if (error == SpeechRecognizer.ERROR_CLIENT ||
+                    error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED
+                ) {
+                    stopInternal()
+                    onFallbackToSystemDialog(language)
+                    return
+                }
+
                 val message = when (error) {
                     SpeechRecognizer.ERROR_NO_MATCH,
-                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> null // Graceful return to idle
+                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> null
                     SpeechRecognizer.ERROR_AUDIO ->
                         if (isBengali) "অডিও রেকর্ডে সমস্যা হয়েছে।" else "Audio recording error."
                     SpeechRecognizer.ERROR_NETWORK,
@@ -163,26 +190,54 @@ class SpeechInputManager(
             override fun onResults(results: Bundle?) {
                 isListening = false
                 onRmsChanged(0f)
-                val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                val transcript = matches?.firstOrNull()?.trim().orEmpty()
-                if (transcript.isNotEmpty()) {
-                    onFinalResult(transcript)
-                } else {
+                try {
+                    val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    val transcript = matches?.firstOrNull()?.trim().orEmpty()
+                    if (transcript.isNotEmpty()) {
+                        onFinalResult(transcript)
+                    } else {
+                        onError(null)
+                    }
+                } catch (e: Exception) {
+                    Log.e(TAG, "Error reading recognition results", e)
                     onError(null)
                 }
             }
 
             override fun onPartialResults(partialResults: Bundle?) {
-                val partial = partialResults
-                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    ?.firstOrNull()
-                    ?.trim()
-                    .orEmpty()
-                if (partial.isNotEmpty()) {
-                    onPartialResult(partial)
+                try {
+                    val partial = partialResults
+                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()
+                        ?.trim()
+                        .orEmpty()
+                    if (partial.isNotEmpty()) {
+                        onPartialResult(partial)
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "Error reading partial results", e)
                 }
             }
 
             override fun onEvent(eventType: Int, params: Bundle?) = Unit
         }
+
+    companion object {
+        fun buildRecognizerIntent(language: VoiceLanguage): Intent =
+            Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(
+                    RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+                )
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, language.localeTag)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, language.localeTag)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
+                putExtra(
+                    RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,
+                    1200L
+                )
+            }
+    }
 }

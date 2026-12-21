@@ -32,8 +32,11 @@ class MainActivity : ComponentActivity() {
                 val uiState by viewModel.uiState.collectAsStateWithLifecycle()
                 ZeroScreen(
                     uiState = uiState,
+                    systemVoiceEvents = viewModel.systemVoiceEvents,
                     onOrbTapped = viewModel::onOrbTapped,
                     onStartListening = viewModel::startListening,
+                    onSystemVoiceResult = viewModel::onSystemVoiceResult,
+                    onSystemVoiceUnavailable = viewModel::onSystemVoiceUnavailable,
                     onSendPrompt = viewModel::sendUserPrompt,
                     onPermissionResult = viewModel::updateMicPermission,
                     onToggleLanguage = viewModel::toggleLanguage,

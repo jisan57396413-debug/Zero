@@ -1,7 +1,11 @@
 package com.example.ui
 
 import android.Manifest
+import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
+import android.speech.RecognizerIntent
+import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -80,12 +84,20 @@ import com.example.ui.theme.ObsidianVoid
 import com.example.ui.theme.PlasmaIndigo
 import com.example.ui.theme.VioletAurora
 import com.example.ui.theme.WarmCoral
+import com.example.voice.SpeechInputManager
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.collectLatest
+
+private const val TAG_SCREEN = "ZeroScreen"
 
 @Composable
 fun ZeroScreen(
     uiState: ZeroUiState,
+    systemVoiceEvents: SharedFlow<VoiceLanguage>,
     onOrbTapped: () -> Unit,
     onStartListening: () -> Unit,
+    onSystemVoiceResult: (String?) -> Unit,
+    onSystemVoiceUnavailable: () -> Unit,
     onSendPrompt: (String) -> Unit,
     onPermissionResult: (Boolean) -> Unit,
     onToggleLanguage: () -> Unit,
@@ -100,6 +112,31 @@ fun ZeroScreen(
     val context = LocalContext.current
     val isBengali = uiState.language == VoiceLanguage.BENGALI
 
+    val systemVoiceLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val matches = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            onSystemVoiceResult(matches?.firstOrNull())
+        } else {
+            onSystemVoiceResult(null)
+        }
+    }
+
+    val launchSystemVoice: (VoiceLanguage) -> Unit = remember(systemVoiceLauncher) {
+        { lang ->
+            try {
+                systemVoiceLauncher.launch(SpeechInputManager.buildRecognizerIntent(lang))
+            } catch (e: ActivityNotFoundException) {
+                Log.w(TAG_SCREEN, "No system speech activity found", e)
+                onSystemVoiceUnavailable()
+            } catch (e: Exception) {
+                Log.e(TAG_SCREEN, "System speech dialog failed", e)
+                onSystemVoiceUnavailable()
+            }
+        }
+    }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
     ) { granted ->
@@ -109,18 +146,41 @@ fun ZeroScreen(
         }
     }
 
+    val requestMicPermission: () -> Unit = remember(permissionLauncher) {
+        {
+            try {
+                permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            } catch (e: Exception) {
+                Log.e(TAG_SCREEN, "Failed to request RECORD_AUDIO permission", e)
+                onSystemVoiceUnavailable()
+            }
+        }
+    }
+
     LaunchedEffect(Unit) {
-        val granted = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.RECORD_AUDIO,
-        ) == PackageManager.PERMISSION_GRANTED
+        val granted = try {
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.RECORD_AUDIO,
+            ) == PackageManager.PERMISSION_GRANTED
+        } catch (e: Exception) {
+            Log.e(TAG_SCREEN, "Permission check failed on launch", e)
+            false
+        }
         onPermissionResult(granted)
     }
 
+    LaunchedEffect(systemVoiceEvents) {
+        systemVoiceEvents.collectLatest { lang ->
+            launchSystemVoice(lang)
+        }
+    }
+
     val handleVoiceAction = remember(
-        uiState.hasMicPermission,
+        context,
         uiState.isMicAvailable,
         uiState.orbPhase,
+        uiState.language,
     ) {
         {
             if (uiState.orbPhase == OrbPhase.LISTENING ||
@@ -128,12 +188,23 @@ fun ZeroScreen(
                 uiState.orbPhase == OrbPhase.THINKING
             ) {
                 onOrbTapped()
-            } else if (!uiState.isMicAvailable) {
-                onOpenInput()
-            } else if (!uiState.hasMicPermission) {
-                permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
             } else {
-                onOrbTapped()
+                val hasPermissionNow = try {
+                    ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.RECORD_AUDIO,
+                    ) == PackageManager.PERMISSION_GRANTED
+                } catch (e: Exception) {
+                    false
+                }
+                onPermissionResult(hasPermissionNow)
+                if (!hasPermissionNow) {
+                    requestMicPermission()
+                } else if (!uiState.isMicAvailable) {
+                    launchSystemVoice(uiState.language)
+                } else {
+                    onOrbTapped()
+                }
             }
         }
     }
@@ -215,9 +286,7 @@ fun ZeroScreen(
                             OrbStatusAndCaption(
                                 uiState = uiState,
                                 isBengali = isBengali,
-                                onRequestPermission = {
-                                    permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                },
+                                onRequestPermission = requestMicPermission,
                                 onRetry = {
                                     onDismissError()
                                     handleVoiceAction()
@@ -258,9 +327,7 @@ fun ZeroScreen(
                         OrbStatusAndCaption(
                             uiState = uiState,
                             isBengali = isBengali,
-                            onRequestPermission = {
-                                permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                            },
+                            onRequestPermission = requestMicPermission,
                             onRetry = {
                                 onDismissError()
                                 handleVoiceAction()

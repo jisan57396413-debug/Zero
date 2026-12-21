@@ -14,8 +14,11 @@ import com.example.voice.SpeechOutputManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -27,6 +30,9 @@ class ZeroViewModel(application: Application) : AndroidViewModel(application) {
     private val aiRepository = ZeroAiRepository()
     private val _uiState = MutableStateFlow(ZeroUiState())
     val uiState: StateFlow<ZeroUiState> = _uiState.asStateFlow()
+
+    private val _systemVoiceEvents = MutableSharedFlow<VoiceLanguage>(extraBufferCapacity = 1)
+    val systemVoiceEvents: SharedFlow<VoiceLanguage> = _systemVoiceEvents.asSharedFlow()
 
     private var activeAiJob: Job? = null
     private var nextMessageId = 1L
@@ -79,6 +85,16 @@ class ZeroViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             }
+        },
+        onFallbackToSystemDialog = { language ->
+            _uiState.update {
+                it.copy(
+                    orbPhase = OrbPhase.IDLE,
+                    userAmplitude = 0f,
+                    partialTranscript = "",
+                )
+            }
+            _systemVoiceEvents.tryEmit(language)
         }
     )
 
@@ -155,21 +171,35 @@ class ZeroViewModel(application: Application) : AndroidViewModel(application) {
         startListeningInternal()
     }
 
+    fun onSystemVoiceResult(transcript: String?) {
+        val cleaned = transcript?.trim().orEmpty()
+        if (cleaned.isNotEmpty()) {
+            sendUserPrompt(cleaned)
+        } else {
+            _uiState.update {
+                it.copy(orbPhase = OrbPhase.IDLE, userAmplitude = 0f)
+            }
+        }
+    }
+
+    fun onSystemVoiceUnavailable() {
+        _uiState.update { state ->
+            state.copy(
+                isMicAvailable = false,
+                orbPhase = OrbPhase.ERROR,
+                userAmplitude = 0f,
+                showInputSheet = true,
+                errorMessage = if (state.language == VoiceLanguage.BENGALI) {
+                    "এই ফোনে ভয়েস রেকগনিশন চালু নেই। নিচে লিখে Zero-এর সাথে কথা বলুন।"
+                } else {
+                    "Voice recognition isn't active on this phone. Type below to talk with Zero."
+                },
+            )
+        }
+    }
+
     private fun startListeningInternal() {
         val state = _uiState.value
-        if (!state.isMicAvailable) {
-            _uiState.update {
-                it.copy(
-                    orbPhase = OrbPhase.ERROR,
-                    errorMessage = if (it.language == VoiceLanguage.BENGALI) {
-                        "এই ডিভাইসে ভয়েস রেকগনিশন নেই। কিবোর্ড আইকনে ট্যাপ করে লিখুন।"
-                    } else {
-                        "Voice recognition is unavailable. Tap the keyboard icon to type."
-                    }
-                )
-            }
-            return
-        }
         _uiState.update {
             it.copy(
                 orbPhase = OrbPhase.LISTENING,
