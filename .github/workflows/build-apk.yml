@@ -70,10 +70,32 @@ jobs:
           mkdir -p dist
           cp app/build/outputs/apk/debug/app-debug.apk dist/Zero-debug.apk
 
+      - name: Ensure v1, v2, v3 APK signing and verify
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          ZIPALIGN="$(find "$SDK_ROOT/build-tools" -name zipalign -type f 2>/dev/null | sort -V | tail -n 1 || true)"
+          APKSIGNER="$(find "$SDK_ROOT/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -n "$ZIPALIGN" ]; then
+            "$ZIPALIGN" -f -P 16 4 dist/Zero-debug.apk dist/Zero-debug-aligned.apk
+            mv dist/Zero-debug-aligned.apk dist/Zero-debug.apk
+          fi
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" sign \
+              --ks debug.keystore \
+              --ks-key-alias androiddebugkey \
+              --ks-pass pass:android \
+              --key-pass pass:android \
+              --v1-signing-enabled true \
+              --v2-signing-enabled true \
+              --v3-signing-enabled true \
+              dist/Zero-debug.apk
+            "$APKSIGNER" verify --verbose dist/Zero-debug.apk
+          fi
+
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: Zero-debug-apk
-          path: dist/*.apk
+          path: dist/Zero-debug.apk
           if-no-files-found: error
           retention-days: 30
